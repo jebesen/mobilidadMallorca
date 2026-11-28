@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Movilidad Mallorca · TIB + EMT Palma</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+  />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <span class="brand-badge">MALLORCA</span>
+        <div>
+          <h1>Movilidad Mallorca · TIB + EMT</h1>
+          <p class="subtitle">Rutas origen-destino, paradas cercanas y horarios oficiales (Bus TIB, Bus EMT Palma, Tren y Metro)</p>
+        </div>
+      </div>
+      <div class="feed-meta" id="feedMeta">Cargando datos TIB + EMT...</div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="search-card">
+      <form id="searchForm" class="search-form" autocomplete="off">
+        <div class="od-grid">
+          <div class="address-group">
+            <label for="originInput">Origen (dirección en Mallorca, parada o coordenadas)</label>
+            <div class="input-row">
+              <div class="autocomplete-wrap">
+                <input
+                  id="originInput"
+                  type="text"
+                  placeholder="Ej. Carrer de Sant Miquel 30, Palma · 39.576, 2.654"
+                  required
+                />
+                <div id="originSuggest" class="suggest-dropdown hidden"></div>
+              </div>
+              <button type="button" class="btn btn-secondary" id="geoBtn" title="Usar mi ubicación GPS">
+                Mi ubicación
+              </button>
+            </div>
+          </div>
+
+          <div class="swap-col">
+            <button type="button" class="btn btn-secondary swap-btn" id="swapBtn" title="Intercambiar origen y destino">
+              ⇄
+            </button>
+          </div>
+
+          <div class="address-group">
+            <label for="destInput">Destino <span class="label-hint">(opcional: si lo indicas verás las 3 mejores rutas)</span></label>
+            <div class="input-row">
+              <div class="autocomplete-wrap">
+                <input
+                  id="destInput"
+                  type="text"
+                  placeholder="Ej. Aeroport de Palma · Port d'Alcúdia · Sóller"
+                />
+                <div id="destSuggest" class="suggest-dropdown hidden"></div>
+              </div>
+              <button type="submit" class="btn btn-primary" id="searchBtn">Buscar opciones</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="presets-row" id="presetsRow">
+          <span class="presets-label">Rutas y puntos rápidos:</span>
+          <button type="button" class="preset-chip route-preset-btn" data-orig="Plaça d'Espanya, Palma" data-orig-lat="39.5762" data-orig-lon="2.6540" data-dest="Aeroport de Palma de Mallorca" data-dest-lat="39.5487" data-dest-lon="2.7327">
+            Palma → Aeroport
+          </button>
+          <button type="button" class="preset-chip route-preset-btn" data-orig="Plaça d'Espanya, Palma" data-orig-lat="39.5762" data-orig-lon="2.6540" data-dest="Plaça Constitució, Sóller" data-dest-lat="39.7664" data-dest-lon="2.7153">
+            Palma → Sóller
+          </button>
+          <button type="button" class="preset-chip route-preset-btn" data-orig="Portopí, Palma" data-orig-lat="39.5634" data-orig-lon="2.6237" data-dest="Hospital Son Espases, Palma" data-dest-lat="39.6050" data-dest-lon="2.6430">
+            Portopí → Son Espases (EMT)
+          </button>
+          <button type="button" class="preset-chip route-preset-btn" data-orig="Inca Estació, Mallorca" data-orig-lat="39.7192" data-orig-lon="2.9125" data-dest="Port d'Alcúdia, Mallorca" data-dest-lat="39.8404" data-dest-lon="3.1337">
+            Inca → Alcúdia
+          </button>
+        </div>
+
+        <div class="filters-grid">
+          <div class="filter-block">
+            <span class="filter-label">Transporte</span>
+            <div class="pill-group" id="modePills">
+              <button type="button" class="pill active" data-mode="all">Todos</button>
+              <button type="button" class="pill" data-mode="bus">Bus</button>
+              <button type="button" class="pill" data-mode="train">Tren</button>
+              <button type="button" class="pill" data-mode="metro">Metro</button>
+            </div>
+          </div>
+
+          <div class="filter-block">
+            <span class="filter-label">Operador</span>
+            <div class="pill-group" id="operatorPills">
+              <button type="button" class="pill active" data-operator="all">TIB + EMT</button>
+              <button type="button" class="pill" data-operator="tib">Solo TIB</button>
+              <button type="button" class="pill" data-operator="emt">Solo EMT</button>
+            </div>
+          </div>
+
+          <div class="filter-block">
+            <label for="radiusSelect" class="filter-label">Distancia máx. a pie</label>
+            <select id="radiusSelect">
+              <option value="400">400 m (~5 min)</option>
+              <option value="800">800 m (~10 min)</option>
+              <option value="1200" selected>1.2 km (~16 min)</option>
+              <option value="2000">2 km (~26 min)</option>
+              <option value="3500">3.5 km (rural)</option>
+            </select>
+          </div>
+
+          <div class="filter-block">
+            <label for="dateInput" class="filter-label">Fecha</label>
+            <input id="dateInput" type="date" />
+          </div>
+
+          <div class="filter-block">
+            <label for="timeInput" class="filter-label">Hora de salida</label>
+            <div class="time-wrap">
+              <input id="timeInput" type="time" />
+              <button type="button" class="btn btn-ghost" id="nowBtn">Ahora</button>
+            </div>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <div id="statusBanner" class="status-banner hidden"></div>
+
+    <section class="workspace-grid">
+      <div class="results-pane">
+        <div id="locationSummary" class="location-summary hidden"></div>
+        <div id="alternativesBar" class="alternatives-bar hidden"></div>
+        <div id="resultsContainer" class="stops-list">
+          <div class="empty-state">
+            <h2>Planifica tu trayecto en Mallorca</h2>
+            <p>
+              Introduce un <strong>Origen</strong> y un <strong>Destino</strong> para obtener las <strong>3 mejores opciones de transporte público TIB y EMT Palma</strong> (incluyendo transbordos entre bus interurbano, bus urbano, tren y metro). Si dejas el destino vacío, verás todas las paradas cercanas al origen y sus horarios.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <aside class="map-pane">
+        <div class="map-card">
+          <div id="map" class="map-canvas"></div>
+          <div class="map-legend">
+            <span><i class="dot dot-user"></i> Origen</span>
+            <span><i class="dot dot-dest"></i> Destino</span>
+            <span><i class="dot dot-bus"></i> Bus TIB</span>
+            <span><i class="dot dot-emt"></i> Bus EMT Palma</span>
+            <span><i class="dot dot-train"></i> Tren SFM</span>
+            <span><i class="dot dot-metro"></i> Metro</span>
+          </div>
+        </div>
+      </aside>
+    </section>
+  </main>
+
+  <div id="scheduleModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-backdrop" id="modalBackdrop"></div>
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <div>
+          <h2 id="modalTitle">Horario del día</h2>
+          <p id="modalSubtitle" class="modal-subtitle"></p>
+        </div>
+        <button type="button" class="btn btn-ghost" id="closeModalBtn">Cerrar</button>
+      </div>
+      <div id="modalRouteFilters" class="modal-filters"></div>
+      <div id="modalBody" class="modal-body"></div>
+    </div>
+  </div>
+
+  <footer class="footer">
+    <div class="container footer-inner">
+      <span>
+        Datos oficiales: <strong>TIB (Consorci de Transports de Mallorca)</strong> · CC-BY 4.0 y
+        <strong>EMT Palma</strong> · Open Data
+      </span>
+      <span>Geocodificación y mapa: OpenStreetMap / Nominatim</span>
+    </div>
+  </footer>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    crossorigin=""
+  ></script>
+  <script src="/app.js"></script>
+</body>
+</html>
