@@ -8,6 +8,7 @@ import json
 import tempfile
 import threading
 import unittest
+import urllib.parse
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -20,6 +21,14 @@ from gtfs_db import (
     get_active_service_ids,
     get_stop_daily_schedule,
     open_db,
+)
+from private_transport import (
+    AIRPORT_MIN_FARE_EUR,
+    AIRPORT_SUPPLEMENT_EUR,
+    build_uber_link,
+    estimate_taxi_fare,
+    plan_private_options,
+    select_tariff,
 )
 from routing import plan_top_routes
 from server import create_server
@@ -298,6 +307,31 @@ class GtfsEngineTests(unittest.TestCase):
                 data = json.loads(resp.read().decode("utf-8"))
                 self.assertEqual(len(data["options"]), 1)
                 self.assertEqual(data["options"][0]["arrival_time"], "12:45")
+                kinds = [p["kind"] for p in data["private_options"]]
+                self.assertEqual(kinds, ["taxi", "uber"])
+                # Sin red: distancia estimada localmente
+                self.assertEqual(data["private_options"][0]["distance_source"], "estimate")
+                self.assertTrue(data["private_options"][1]["booking_url"].startswith("https://m.uber.com/ul/?"))
+                self.assertIn("private_disclaimer", data)
+                self.assertEqual(data["query_params"]["include"], ["private", "public"])
+
+            # Solo taxi/Uber: no se calcula transporte público
+            with urllib.request.urlopen(url + "&include=private") as resp:
+                only_private = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(only_private["options"], [])
+                self.assertEqual(len(only_private["private_options"]), 2)
+                self.assertEqual(only_private["query_params"]["include"], ["private"])
+
+            # Solo transporte público: sin opciones privadas
+            with urllib.request.urlopen(url + "&include=public") as resp:
+                only_public = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(len(only_public["options"]), 1)
+                self.assertEqual(only_public["private_options"], [])
+
+            # Valor inválido -> se calculan ambos
+            with urllib.request.urlopen(url + "&include=avion") as resp:
+                fallback = json.loads(resp.read().decode("utf-8"))
+                self.assertEqual(fallback["query_params"]["include"], ["private", "public"])
         finally:
             httpd.shutdown()
             httpd.server_close()
@@ -379,6 +413,59 @@ class GtfsEngineTests(unittest.TestCase):
             for opt in plan["options"]:
                 self.assertEqual(opt["operators"], ["EMT"])
             self.assertIn("EMT A1", plan["options"][0]["routes_summary"])
+
+
+class PrivateTransportTests(unittest.TestCase):
+    def test_tariff_selection(self) -> None:
+        # Lunes 30/11/2026 a las 10:00 -> tarifa 1
+        self.assertEqual(select_tariff(dt.datetime(2026, 11, 30, 10, 0))["code"], "1")
+        # Mismo lunes a las 22:00 -> tarifa 2 (nocturna)
+        self.assertEqual(select_tariff(dt.datetime(2026, 11, 30, 22, 0))["code"], "2")
+        # Sábado 28/11/2026 -> tarifa 2
+        self.assertEqual(select_tariff(dt.datetime(2026, 11, 28, 12, 0))["code"], "2")
+        # Martes 08/12/2026 (Inmaculada, festivo) -> tarifa 2
+        self.assertEqual(select_tariff(dt.datetime(2026, 12, 8, 12, 0))["code"], "2")
+
+    def test_taxi_fare_day_and_night(self) -> None:
+        day = estimate_taxi_fare(10_000, dt.datetime(2026, 11, 30, 10, 0))
+        self.assertAlmostEqual(day["price_min_eur"], 2.50 + 10 * 1.20, places=2)
+        self.assertGreater(day["price_max_eur"], day["price_min_eur"])
+        night = estimate_taxi_fare(10_000, dt.datetime(2026, 11, 30, 23, 0))
+        self.assertAlmostEqual(night["price_min_eur"], 2.85 + 10 * 1.35, places=2)
+
+    def test_airport_supplement_and_minimum(self) -> None:
+        to_airport = estimate_taxi_fare(10_000, dt.datetime(2026, 11, 30, 10, 0), airport_trip=True)
+        self.assertAlmostEqual(
+            to_airport["price_min_eur"], 2.50 + 12.0 + AIRPORT_SUPPLEMENT_EUR, places=2
+        )
+        short_from_airport = estimate_taxi_fare(
+            2_000, dt.datetime(2026, 11, 30, 10, 0), airport_trip=True, from_airport=True
+        )
+        self.assertEqual(short_from_airport["price_min_eur"], AIRPORT_MIN_FARE_EUR)
+        self.assertTrue(short_from_airport["airport_minimum_applied"])
+
+    def test_plan_private_options_offline(self) -> None:
+        plan = plan_private_options(
+            39.5762, 2.6540, "Plaça d'Espanya",
+            39.5487, 2.7327, "Aeroport",
+            dt.datetime(2026, 11, 30, 10, 0),
+            allow_network=False,
+        )
+        taxi, uber = plan["options"]
+        self.assertEqual(taxi["distance_source"], "estimate")
+        # Destino aeropuerto -> suplemento incluido
+        self.assertEqual(taxi["supplements"][0]["amount_eur"], AIRPORT_SUPPLEMENT_EUR)
+        # Uber en Mallorca usa taxis con taxímetro: mismo precio
+        self.assertEqual(taxi["price_min_eur"], uber["price_min_eur"])
+        self.assertGreater(taxi["duration_min"], 5)
+        self.assertLess(taxi["duration_min"], 40)
+
+    def test_uber_link_contains_coordinates(self) -> None:
+        url = build_uber_link(39.5762, 2.654, "Origen", 39.5487, 2.7327, "Aeroport")
+        parsed = urllib.parse.urlparse(url)
+        query = urllib.parse.parse_qs(parsed.query)
+        self.assertEqual(query["pickup[latitude]"], ["39.576200"])
+        self.assertEqual(query["dropoff[nickname]"], ["Aeroport"])
 
 
 if __name__ == "__main__":

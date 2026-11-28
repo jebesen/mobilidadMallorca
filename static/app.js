@@ -1,6 +1,7 @@
 const state = {
   mode: "all",
   operator: "all",
+  include: { public: true, private: true },
   map: null,
   markersLayer: null,
   stopMarkers: {},
@@ -25,6 +26,7 @@ const els = {
   presetsRow: document.getElementById("presetsRow"),
   modePills: document.getElementById("modePills"),
   operatorPills: document.getElementById("operatorPills"),
+  includePills: document.getElementById("includePills"),
   radiusSelect: document.getElementById("radiusSelect"),
   dateInput: document.getElementById("dateInput"),
   timeInput: document.getElementById("timeInput"),
@@ -402,8 +404,12 @@ function renderRouteResults(data) {
     direct_walk: directWalk,
     origin_stops_count: origStopsCount,
     dest_stops_count: destStopsCount,
-    options,
   } = data;
+  const options = data.options || [];
+  const privateOptions = data.private_options || [];
+  const include = qp.include || ["public", "private"];
+  const wantsPublic = include.includes("public");
+  const wantsPrivate = include.includes("private");
 
   state.lastQueryKind = "route";
   state.lastRouteData = data;
@@ -411,12 +417,19 @@ function renderRouteResults(data) {
   state.originSelection = { lat: origin.lat, lon: origin.lon, label: origin.display_name };
   state.destSelection = { lat: destination.lat, lon: destination.lon, label: destination.display_name };
 
+  const heading = wantsPublic
+    ? wantsPrivate
+      ? "Transporte público y taxi/Uber"
+      : "3 mejores opciones en transporte público"
+    : "Taxi y Uber";
+  const walkInfo = directWalk
+    ? ` · Distancia directa a pie: ${formatDistance(directWalk.distance_m)} (~${formatDuration(directWalk.duration_min)})`
+    : "";
   els.locationSummary.innerHTML = `
-    <h2>3 mejores opciones: ${escapeHtml(origin.display_name)} → ${escapeHtml(destination.display_name)}</h2>
+    <h2>${heading}: ${escapeHtml(origin.display_name)} → ${escapeHtml(destination.display_name)}</h2>
     <div class="location-meta">
-      Salida desde ${escapeHtml(qp.date)} a las ${escapeHtml(qp.time)} ·
-      Radio parada ≤ ${formatDistance(qp.radius_m)} ·
-      Distancia directa a pie: ${formatDistance(directWalk.distance_m)} (~${formatDuration(directWalk.duration_min)})
+      Salida desde ${escapeHtml(qp.date)} a las ${escapeHtml(qp.time)}
+      ${wantsPublic ? ` · Radio parada ≤ ${formatDistance(qp.radius_m)}` : ""}${walkInfo}
     </div>
   `;
   els.locationSummary.classList.remove("hidden");
@@ -427,100 +440,54 @@ function renderRouteResults(data) {
   ];
   renderAlternatives(combinedAlts);
 
-  if (!options || options.length === 0) {
-    let reason = "No se encontraron combinaciones de transporte público (TIB o EMT Palma) en las próximas 5 horas para este trayecto.";
-    if (origStopsCount === 0 || destStopsCount === 0) {
-      reason = `No hay paradas dentro de ${formatDistance(qp.radius_m)} en ${origStopsCount === 0 ? "el origen" : "el destino"}. Prueba a ampliar la distancia máxima a pie a 2 km o 3.5 km.`;
-    }
+  const privateCards = privateOptions.map((p) => renderPrivateCardHtml(p)).join("");
+  const disclaimerHtml = privateOptions.length
+    ? `<p class="private-disclaimer">${escapeHtml(data.private_disclaimer || "")}</p>`
+    : "";
+
+  // Solo taxi/Uber: tarjetas en dos columnas a todo el ancho
+  if (!wantsPublic) {
     els.resultsContainer.innerHTML = `
-      <div class="empty-state">
-        <h2>Sin rutas de transporte público disponibles</h2>
-        <p>${reason}</p>
-      </div>
+      <section class="private-section private-grid">${privateCards}</section>
+      ${disclaimerHtml}
     `;
     renderRouteMap(origin, destination, null);
     return;
   }
 
-  els.resultsContainer.innerHTML = options
-    .map((opt, idx) => {
-      const chainHtml = opt.legs
-        .filter((l) => l.type === "transit")
-        .map(
-          (l) =>
-            `${operatorBadgeHtml(l.operator)} <span class="line-badge" style="background:${escapeHtml(l.route_color)};color:${escapeHtml(l.route_text_color)}">${escapeHtml(l.mode_label)} ${escapeHtml(l.route_short_name)}</span>`
-        )
-        .join('<span class="chain-arrow">→</span>');
+  let publicEmptyHtml = "";
+  if (options.length === 0) {
+    let reason = "No se encontraron combinaciones de transporte público (TIB o EMT Palma) en las próximas 5 horas para este trayecto.";
+    if (origStopsCount === 0 || destStopsCount === 0) {
+      reason = `No hay paradas dentro de ${formatDistance(qp.radius_m)} en ${origStopsCount === 0 ? "el origen" : "el destino"}. Prueba a ampliar la distancia máxima a pie a 2 km o 3.5 km.`;
+    }
+    publicEmptyHtml = `
+      <div class="empty-state">
+        <h2>Sin rutas de transporte público disponibles</h2>
+        <p>${reason}</p>
+      </div>
+    `;
+  }
 
-      const transferText =
-        opt.transfers === 0
-          ? "Directo (sin transbordos)"
-          : opt.transfers === 1
-          ? "1 transbordo"
-          : `${opt.transfers} transbordos`;
+  const firstPublic = options.length ? renderPublicOptionCardHtml(options[0], 0) : publicEmptyHtml;
+  const restPublic = options.slice(1).map((opt, i) => renderPublicOptionCardHtml(opt, i + 1)).join("");
 
-      const legsHtml = opt.legs
-        .map((leg) => {
-          if (leg.type === "walk") {
-            return `
-              <div class="leg-item walk">
-                <div class="leg-time-col">${escapeHtml(leg.start_time)}</div>
-                <div class="leg-detail-col">
-                  <strong>Camina ${formatDistance(leg.distance_m)}</strong> (${leg.duration_min} min)
-                  <div class="leg-sub">De ${escapeHtml(leg.from_name)} a ${escapeHtml(leg.to_name)}</div>
-                </div>
-              </div>
-            `;
-          }
-          return `
-            <div class="leg-item">
-              <div class="leg-time-col">
-                ${escapeHtml(leg.departure_time)}<br />
-                <small style="color:var(--muted)">${escapeHtml(leg.arrival_time)}</small>
-              </div>
-              <div class="leg-detail-col">
-                <div>
-                  ${operatorBadgeHtml(leg.operator)}
-                  <span class="line-badge" style="background:${escapeHtml(leg.route_color)};color:${escapeHtml(leg.route_text_color)}">${escapeHtml(leg.route_short_name)}</span>
-                  <strong>${escapeHtml(leg.from_stop.stop_name)} → ${escapeHtml(leg.to_stop.stop_name)}</strong>
-                </div>
-                <div class="leg-sub">
-                  Dirección ${escapeHtml(leg.headsign)} · ${leg.duration_min} min (${leg.num_stops} ${leg.num_stops === 1 ? "parada" : "paradas"}) ·
-                  <button type="button" class="btn-ghost inline-sched-btn" data-stop-id="${escapeHtml(leg.from_stop.stop_id)}" data-route-id="${escapeHtml(leg.route_id)}" style="padding:0;font-size:0.8rem">
-                    Ver horarios parada
-                  </button>
-                </div>
-              </div>
-            </div>
-          `;
-        })
-        .join("");
-
-      return `
-        <article class="route-card ${idx === 0 ? "selected" : ""}" data-option-index="${idx}">
-          <div class="route-card-header">
-            <div>
-              <div class="route-rank-row">
-                <span class="rank-pill ${idx === 0 ? "best" : ""}">Opción ${opt.rank} · ${escapeHtml(opt.badge)}</span>
-                <span class="route-times">${escapeHtml(opt.departure_time)} → ${escapeHtml(opt.arrival_time)}</span>
-              </div>
-              <div class="route-metrics">
-                ${transferText} · A pie: ${formatDistance(opt.walk_distance_m)} (${opt.walk_minutes} min)
-              </div>
-            </div>
-            <div class="route-duration-box">
-              <div class="route-duration-main">${formatDuration(opt.total_duration_min)}</div>
-              <div class="route-metrics">1ª salida ${escapeHtml(opt.first_boarding_time)}</div>
-            </div>
-          </div>
-
-          <div class="route-chain">${chainHtml}</div>
-
-          <div class="legs-timeline">${legsHtml}</div>
-        </article>
-      `;
-    })
-    .join("");
+  if (privateCards) {
+    // Opción 1 de transporte público en paralelo con taxi y Uber
+    els.resultsContainer.innerHTML = `
+      <div class="compare-row">
+        <div class="compare-main">${firstPublic}</div>
+        <aside class="compare-side private-section">
+          <h3 class="private-title">Alternativa privada</h3>
+          ${privateCards}
+        </aside>
+      </div>
+      ${restPublic}
+      ${disclaimerHtml}
+    `;
+  } else {
+    els.resultsContainer.innerHTML = firstPublic + restPublic;
+  }
 
   els.resultsContainer.querySelectorAll(".route-card").forEach((card) => {
     card.addEventListener("click", (e) => {
@@ -540,7 +507,119 @@ function renderRouteResults(data) {
     });
   });
 
-  renderRouteMap(origin, destination, options[0]);
+  renderRouteMap(origin, destination, options[0] || null);
+}
+
+function renderPublicOptionCardHtml(opt, idx) {
+  const chainHtml = opt.legs
+    .filter((l) => l.type === "transit")
+    .map(
+      (l) =>
+        `${operatorBadgeHtml(l.operator)} <span class="line-badge" style="background:${escapeHtml(l.route_color)};color:${escapeHtml(l.route_text_color)}">${escapeHtml(l.mode_label)} ${escapeHtml(l.route_short_name)}</span>`
+    )
+    .join('<span class="chain-arrow">→</span>');
+
+  const transferText =
+    opt.transfers === 0
+      ? "Directo (sin transbordos)"
+      : opt.transfers === 1
+      ? "1 transbordo"
+      : `${opt.transfers} transbordos`;
+
+  const legsHtml = opt.legs
+    .map((leg) => {
+      if (leg.type === "walk") {
+        return `
+          <div class="leg-item walk">
+            <div class="leg-time-col">${escapeHtml(leg.start_time)}</div>
+            <div class="leg-detail-col">
+              <strong>Camina ${formatDistance(leg.distance_m)}</strong> (${leg.duration_min} min)
+              <div class="leg-sub">De ${escapeHtml(leg.from_name)} a ${escapeHtml(leg.to_name)}</div>
+            </div>
+          </div>
+        `;
+      }
+      return `
+        <div class="leg-item">
+          <div class="leg-time-col">
+            ${escapeHtml(leg.departure_time)}<br />
+            <small style="color:var(--muted)">${escapeHtml(leg.arrival_time)}</small>
+          </div>
+          <div class="leg-detail-col">
+            <div>
+              ${operatorBadgeHtml(leg.operator)}
+              <span class="line-badge" style="background:${escapeHtml(leg.route_color)};color:${escapeHtml(leg.route_text_color)}">${escapeHtml(leg.route_short_name)}</span>
+              <strong>${escapeHtml(leg.from_stop.stop_name)} → ${escapeHtml(leg.to_stop.stop_name)}</strong>
+            </div>
+            <div class="leg-sub">
+              Dirección ${escapeHtml(leg.headsign)} · ${leg.duration_min} min (${leg.num_stops} ${leg.num_stops === 1 ? "parada" : "paradas"}) ·
+              <button type="button" class="btn-ghost inline-sched-btn" data-stop-id="${escapeHtml(leg.from_stop.stop_id)}" data-route-id="${escapeHtml(leg.route_id)}" style="padding:0;font-size:0.8rem">
+                Ver horarios parada
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+
+  return `
+    <article class="route-card ${idx === 0 ? "selected" : ""}" data-option-index="${idx}">
+      <div class="route-card-header">
+        <div>
+          <div class="route-rank-row">
+            <span class="rank-pill ${idx === 0 ? "best" : ""}">Opción ${opt.rank}${opt.badge && !opt.badge.startsWith("Opción") ? ` · ${escapeHtml(opt.badge)}` : ""}</span>
+            <span class="route-times">${escapeHtml(opt.departure_time)} → ${escapeHtml(opt.arrival_time)}</span>
+          </div>
+          <div class="route-metrics">
+            ${transferText} · A pie: ${formatDistance(opt.walk_distance_m)} (${opt.walk_minutes} min)
+          </div>
+        </div>
+        <div class="route-duration-box">
+          <div class="route-duration-main">${formatDuration(opt.total_duration_min)}</div>
+          <div class="route-metrics">1ª salida ${escapeHtml(opt.first_boarding_time)}</div>
+        </div>
+      </div>
+
+      <div class="route-chain">${chainHtml}</div>
+
+      <div class="legs-timeline">${legsHtml}</div>
+    </article>
+  `;
+}
+
+function formatEuros(value) {
+  return `${Number(value).toFixed(2).replace(".", ",")} €`;
+}
+
+function renderPrivateCardHtml(p) {
+  const supplements = (p.supplements || [])
+    .map((s) => ` + ${escapeHtml(s.label)} ${formatEuros(s.amount_eur)}`)
+    .join("");
+  const minNote = p.airport_minimum_applied
+    ? ` · Mínimo desde aeropuerto ${formatEuros(p.price_min_eur)}`
+    : "";
+  const sourceNote = p.distance_source === "osrm" ? "por carretera" : "estimados";
+  const action = p.booking_url
+    ? `<a class="btn btn-secondary private-action" href="${escapeHtml(p.booking_url)}" target="_blank" rel="noopener">Pedir en Uber ↗</a>`
+    : "";
+  return `
+    <article class="private-card private-${escapeHtml(p.kind)}">
+      <div class="private-head">
+        <span class="private-pill">${escapeHtml(p.label)}</span>
+        <span class="private-price">${formatEuros(p.price_min_eur)} – ${formatEuros(p.price_max_eur)}</span>
+      </div>
+      <div class="route-times">${escapeHtml(p.departure_time)} → ${escapeHtml(p.arrival_time)}</div>
+      <div class="route-metrics">
+        ~${formatDuration(p.duration_min)} en coche · ${formatDistance(p.distance_m)} ${sourceNote}
+      </div>
+      <div class="leg-sub">
+        ${escapeHtml(p.tariff_label)}: ${formatEuros(p.flag_fall_eur)} + ${formatEuros(p.per_km_eur)}/km${supplements}${minNote}.
+        ${escapeHtml(p.description)}
+      </div>
+      ${action}
+    </article>
+  `;
 }
 
 function renderAlternatives(alternatives, defaultRole = "origin") {
@@ -654,13 +733,27 @@ async function executeSearch() {
     return;
   }
 
+  const hasDest = Boolean(destText || state.destSelection);
+  if (!state.include.public && !hasDest) {
+    showStatus("Indica un destino para calcular el precio en taxi o Uber.", "error");
+    return;
+  }
+
   els.originSuggest.classList.add("hidden");
   els.destSuggest.classList.add("hidden");
   els.searchBtn.disabled = true;
 
   try {
-    if (destText || state.destSelection) {
-      showStatus("Calculando las 3 mejores opciones (TIB + EMT Palma)...", "info");
+    if (hasDest) {
+      const includeList = Object.keys(state.include).filter((k) => state.include[k]);
+      showStatus(
+        state.include.public
+          ? state.include.private
+            ? "Calculando transporte público (TIB + EMT Palma) y taxi/Uber..."
+            : "Calculando las 3 mejores opciones (TIB + EMT Palma)..."
+          : "Calculando precio estimado en taxi y Uber...",
+        "info"
+      );
       const params = new URLSearchParams();
       if (state.originSelection) {
         params.set("orig_lat", String(state.originSelection.lat));
@@ -682,6 +775,7 @@ async function executeSearch() {
       params.set("mode", state.mode);
       params.set("operator", state.operator);
       params.set("max_options", "3");
+      params.set("include", includeList.join(","));
       if (els.dateInput.value) params.set("date", els.dateInput.value);
       if (els.timeInput.value) params.set("time", els.timeInput.value);
 
@@ -811,6 +905,22 @@ async function initHealthAndPresets() {
   }
 }
 
+function syncIncludePills() {
+  els.includePills.querySelectorAll(".pill.toggle").forEach((pill) => {
+    const on = Boolean(state.include[pill.dataset.include]);
+    pill.classList.toggle("active", on);
+    pill.setAttribute("aria-pressed", String(on));
+  });
+  // Los filtros de modo y operador solo afectan al transporte público
+  const publicOff = !state.include.public;
+  [els.modePills, els.operatorPills].forEach((group) => {
+    group.classList.toggle("is-disabled", publicOff);
+    group.querySelectorAll(".pill").forEach((p) => {
+      p.disabled = publicOff;
+    });
+  });
+}
+
 function bindEvents() {
   setupAutocomplete(els.originInput, els.originSuggest, "origin");
   setupAutocomplete(els.destInput, els.destSuggest, "dest");
@@ -862,6 +972,22 @@ function bindEvents() {
       els.modePills.querySelectorAll(".pill").forEach((p) => p.classList.remove("active"));
       pill.classList.add("active");
       state.mode = pill.dataset.mode;
+      if (state.lastQueryKind) {
+        executeSearch();
+      }
+    });
+  });
+
+  els.includePills.querySelectorAll(".pill.toggle").forEach((pill) => {
+    pill.addEventListener("click", () => {
+      const key = pill.dataset.include;
+      const next = { ...state.include, [key]: !state.include[key] };
+      if (!next.public && !next.private) {
+        showStatus("Debe quedar al menos un tipo de transporte seleccionado.", "error");
+        return;
+      }
+      state.include = next;
+      syncIncludePills();
       if (state.lastQueryKind) {
         executeSearch();
       }

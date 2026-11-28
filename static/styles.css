@@ -399,6 +399,154 @@ select:focus {
   cursor: pointer;
 }
 
+/* Transporte privado (taxi / Uber) */
+.private-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.private-title {
+  margin: 8px 0 0;
+  font-size: 1rem;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.private-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid #f5b400;
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  box-shadow: var(--shadow);
+}
+
+.private-card.private-uber {
+  border-left-color: #111827;
+}
+
+.private-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.private-card .leg-sub {
+  margin-top: 4px;
+}
+
+.private-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.private-price {
+  font-size: 1.15rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.private-action {
+  align-self: flex-start;
+  margin-top: 6px;
+  text-decoration: none;
+}
+
+/* Opción 1 de transporte público en paralelo con taxi / Uber */
+.compare-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+.compare-main {
+  display: flex;
+  flex-direction: column;
+}
+
+.compare-main > .route-card,
+.compare-main > .empty-state {
+  flex: 1;
+}
+
+.include-group .pill {
+  padding: 6px 11px;
+}
+
+.compare-side {
+  margin-top: 0;
+}
+
+.compare-side .private-title {
+  margin-top: 0;
+}
+
+.private-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 12px;
+}
+
+/* Selector "Incluir" (transporte público / taxi-Uber) */
+.include-group {
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.include-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.pill.toggle:not(.active) {
+  background: #ffffff;
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.pill-group.is-disabled {
+  opacity: 0.45;
+}
+
+.pill-group.is-disabled .pill {
+  cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .compare-row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.private-pill {
+  background: #f5b400;
+  color: #111827;
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+.private-uber .private-pill {
+  background: #111827;
+  color: #ffffff;
+}
+
+.private-disclaimer {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
 .stop-card.highlighted,
 .route-card.selected {
   border-color: var(--tib-red);

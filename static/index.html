@@ -54,7 +54,7 @@
           </div>
 
           <div class="address-group">
-            <label for="destInput">Destino <span class="label-hint">(opcional: si lo indicas verás las 3 mejores rutas)</span></label>
+            <label for="destInput">Destino <span class="label-hint">(opcional: si lo indicas verás las 3 mejores rutas y el precio estimado en taxi/Uber)</span></label>
             <div class="input-row">
               <div class="autocomplete-wrap">
                 <input
@@ -88,6 +88,11 @@
         <div class="filters-grid">
           <div class="filter-block">
             <span class="filter-label">Transporte</span>
+            <div class="pill-group include-group" id="includePills" role="group" aria-label="Tipos de transporte a incluir">
+              <span class="include-label">Incluir:</span>
+              <button type="button" class="pill toggle active" data-include="public" aria-pressed="true" title="Bus TIB, bus EMT Palma, tren y metro">🚌 Público</button>
+              <button type="button" class="pill toggle active" data-include="private" aria-pressed="true" title="Precio estimado en taxi y Uber">🚕 Taxi/Uber</button>
+            </div>
             <div class="pill-group" id="modePills">
               <button type="button" class="pill active" data-mode="all">Todos</button>
               <button type="button" class="pill" data-mode="bus">Bus</button>

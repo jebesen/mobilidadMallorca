@@ -22,6 +22,7 @@ from gtfs_db import (
     open_db,
     search_stops_by_text,
 )
+from private_transport import plan_private_options
 from routing import plan_top_routes
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -53,6 +54,17 @@ def parse_target_datetime(date_str: str | None, time_str: str | None) -> dt.date
         target_time = dt.time(hour=now.hour, minute=now.minute)
 
     return dt.datetime.combine(target_date, target_time)
+
+
+VALID_INCLUDE = ("public", "private")
+
+
+def parse_include(raw: str | None) -> set[str]:
+    """Interpreta qué tipos de transporte calcular (public, private). Por defecto, ambos."""
+    if not raw:
+        return set(VALID_INCLUDE)
+    chosen = {part.strip().lower() for part in raw.split(",")} & set(VALID_INCLUDE)
+    return chosen or set(VALID_INCLUDE)
 
 
 def clamp_int(raw: str | None, default: int, minimum: int, maximum: int) -> int:
@@ -257,6 +269,7 @@ class TransitHTTPHandler(BaseHTTPRequestHandler):
         operator_filter = (params.get("operator", ["all"])[0] or "all").strip().lower()
         if operator_filter not in ("all", "tib", "emt"):
             operator_filter = "all"
+        include = parse_include(params.get("include", [None])[0])
 
         try:
             target_dt = parse_target_datetime(
@@ -275,8 +288,26 @@ class TransitHTTPHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": str(exc)}, status=exc.status_code)
                 return
 
-            plan = plan_top_routes(
-                conn,
+            plan: dict[str, Any] = {"options": []}
+            if "public" in include:
+                plan = plan_top_routes(
+                    conn,
+                    orig_lat=origin["lat"],
+                    orig_lon=origin["lon"],
+                    orig_label=origin["display_name"],
+                    dest_lat=destination["lat"],
+                    dest_lon=destination["lon"],
+                    dest_label=destination["display_name"],
+                    target_dt=target_dt,
+                    radius_m=radius_m,
+                    mode_filter=mode_filter,
+                    operator_filter=operator_filter,
+                    max_options=max_options,
+                )
+
+        private: dict[str, Any] = {"options": [], "disclaimer": ""}
+        if "private" in include:
+            private = plan_private_options(
                 orig_lat=origin["lat"],
                 orig_lon=origin["lon"],
                 orig_label=origin["display_name"],
@@ -284,10 +315,7 @@ class TransitHTTPHandler(BaseHTTPRequestHandler):
                 dest_lon=destination["lon"],
                 dest_label=destination["display_name"],
                 target_dt=target_dt,
-                radius_m=radius_m,
-                mode_filter=mode_filter,
-                operator_filter=operator_filter,
-                max_options=max_options,
+                allow_network=self.allow_geocode_network,
             )
 
         self._send_json(
@@ -302,8 +330,11 @@ class TransitHTTPHandler(BaseHTTPRequestHandler):
                     "operator": operator_filter,
                     "date": target_dt.date().isoformat(),
                     "time": target_dt.strftime("%H:%M"),
+                    "include": sorted(include),
                 },
                 **plan,
+                "private_options": private["options"],
+                "private_disclaimer": private["disclaimer"],
             }
         )
 
